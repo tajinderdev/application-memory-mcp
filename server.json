@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.tajinderdev/application-memory-mcp",
   "title": "Application Memory MCP",
-  "description": "Full-stack local MCP server unifying codebase intelligence (v0.13.0, 165 languages), database schema/ERD graphs (PostgreSQL, MySQL, SQLite, MongoDB), engineering context memory, and Dual UI (CBM Lens + DB/Context Workspace).",
+  "description": "Local MCP server for code graphs (165 langs), DB schemas/ERDs, context memory, and Dual UI.",
   "repository": {
     "url": "https://github.com/tajinderdev/application-memory-mcp",
     "source": "github"
