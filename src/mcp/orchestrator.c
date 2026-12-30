@@ -2,7 +2,7 @@
  * orchestrator.c
  */
 #include "mcp/orchestrator.h"
-#include "yyjson.h"
+#include "yyjson/yyjson.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

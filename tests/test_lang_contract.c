@@ -463,11 +463,10 @@ TEST(contract_python_relative_import) {
 
 /* Python: relative aliased from-import must CALLS the real def (execute). */
 TEST(contract_python_aliased_from_import_calls) {
-    static const LangFile f[] = {
-        {"gate.py", "def execute(x):\n    return x\n"},
-        {"router.py",
-         "from .gate import execute as bridge_execute\n\n\n"
-         "def submit_task(y):\n    return bridge_execute(y)\n"}};
+    static const LangFile f[] = {{"gate.py", "def execute(x):\n    return x\n"},
+                                 {"router.py",
+                                  "from .gate import execute as bridge_execute\n\n\n"
+                                  "def submit_task(y):\n    return bridge_execute(y)\n"}};
     LangProj lp;
     cbm_store_t *store = lang_index_files(&lp, f, 2);
     ASSERT_TRUE(store != NULL);
@@ -560,10 +559,8 @@ TEST(contract_python_absolute_aliased_from_import_calls) {
 
 /* Python: unresolvable module + alias must emit no CALLS (no invented edge). */
 TEST(contract_python_ghost_module_aliased_from_import_no_calls) {
-    static const LangFile f[] = {
-        {"router.py",
-         "from ghost_module import nope as alias\n\n\n"
-         "def submit_task(y):\n    return alias(y)\n"}};
+    static const LangFile f[] = {{"router.py", "from ghost_module import nope as alias\n\n\n"
+                                               "def submit_task(y):\n    return alias(y)\n"}};
     LangProj lp;
     cbm_store_t *store = lang_index_files(&lp, f, 1);
     ASSERT_TRUE(store != NULL);
@@ -692,6 +689,209 @@ static void breadth_diag(cbm_store_t *store, const char *project, const char *re
     if (dr) {
         cbm_free_result(dr);
     }
+}
+
+/* Chialisp: a constant defined in an included .clib must resolve from the
+ * puzzle that includes it.
+ *
+ * This is the whole reason `Constant` is admitted to the cross-file name
+ * registry (cbm_label_is_registry_symbol). Chialisp's condition codes,
+ * CREATE_COIN and friends, are `(defconstant ...)` forms in a shared .clib and
+ * are referenced by name from every puzzle. Labelled `Constant` but left OUT of
+ * the registry, they are seeded nowhere, cbm_registry_resolve returns nothing,
+ * and roughly half of a Chialisp graph is unreachable — present as nodes, but
+ * never the target of an edge. This test fails (zero cross-file USAGE edges)
+ * the moment "Constant" is dropped from that predicate. */
+TEST(contract_chialisp_constant_resolves_across_files) {
+    static const LangFile f[] = {{"condition_codes.clib", "(\n  (defconstant CREATE_COIN 51)\n)\n"},
+                                 {"puzzle.clsp", "(mod (ARG)\n"
+                                                 "  (include condition_codes.clib)\n"
+                                                 "  (defun run (amount)\n"
+                                                 "    (list CREATE_COIN amount))\n"
+                                                 ")\n"}};
+    LangProj lp;
+    cbm_store_t *store = lang_index_files(&lp, f, 2);
+    ASSERT_TRUE(store != NULL);
+
+    cbm_node_t *consts = NULL;
+    int nconst = 0;
+    ASSERT_EQ(cbm_store_find_nodes_by_name(store, lp.project, "CREATE_COIN", &consts, &nconst),
+              CBM_STORE_OK);
+    ASSERT_TRUE(nconst >= 1);
+    ASSERT_TRUE(consts[0].label != NULL && strcmp(consts[0].label, "Constant") == 0);
+    ASSERT_TRUE(consts[0].file_path != NULL && strstr(consts[0].file_path, "condition_codes.clib"));
+
+    cbm_edge_t *edges = NULL;
+    int nedges = 0;
+    ASSERT_EQ(cbm_store_find_edges_by_target_type(store, consts[0].id, "USAGE", &edges, &nedges),
+              CBM_STORE_OK);
+    int cross_file = 0;
+    for (int i = 0; i < nedges; i++) {
+        cbm_node_t src;
+        if (cbm_store_find_node_by_id(store, edges[i].source_id, &src) != CBM_STORE_OK) {
+            continue;
+        }
+        if (src.file_path && strstr(src.file_path, "puzzle.clsp")) {
+            cross_file++;
+        }
+        cbm_node_free_fields(&src);
+    }
+    cbm_store_free_edges(edges, nedges);
+    cbm_store_free_nodes(consts, nconst);
+    lang_cleanup(&lp, store);
+    ASSERT_TRUE(cross_file >= 1);
+    PASS();
+}
+
+/* Edges of `type` from any node named `src_name` to a node named `dst_name`. */
+static int edges_between_names(cbm_store_t *store, const char *project, const char *src_name,
+                               const char *type, const char *dst_name) {
+    cbm_node_t *srcs = NULL;
+    int nsrc = 0;
+    if (cbm_store_find_nodes_by_name(store, project, src_name, &srcs, &nsrc) != CBM_STORE_OK) {
+        return -1;
+    }
+    int found = 0;
+    for (int i = 0; i < nsrc; i++) {
+        cbm_edge_t *edges = NULL;
+        int nedges = 0;
+        if (cbm_store_find_edges_by_source_type(store, srcs[i].id, type, &edges, &nedges) !=
+            CBM_STORE_OK) {
+            continue;
+        }
+        for (int j = 0; j < nedges; j++) {
+            cbm_node_t dst;
+            if (cbm_store_find_node_by_id(store, edges[j].target_id, &dst) != CBM_STORE_OK) {
+                continue;
+            }
+            if (dst.name && strcmp(dst.name, dst_name) == 0) {
+                found++;
+            }
+            cbm_node_free_fields(&dst);
+        }
+        cbm_store_free_edges(edges, nedges);
+    }
+    cbm_store_free_nodes(srcs, nsrc);
+    return found;
+}
+
+/* VB.NET, WinForms-shaped: a partial Form split across Form1.vb and its
+ * Form1.Designer.vb, a service behind an interface, a derived service.
+ * Graph level: IMPLEMENTS vs INHERITS by the base's label, the Handles
+ * clause reaching the WithEvents control declared in the other half of the
+ * partial class, a call across files, and a call written in another case
+ * (VB.NET names are case-insensitive). */
+TEST(contract_visualbasic_winforms_graph) {
+    static const LangFile f[] = {
+        {"Form1.Designer.vb", "Partial Class Form1\n"
+                              "    Inherits System.Windows.Forms.Form\n"
+                              "    Friend WithEvents SaveButton As System.Windows.Forms.Button\n"
+                              "    Private Sub InitializeComponent()\n"
+                              "        Me.SaveButton = New System.Windows.Forms.Button()\n"
+                              "    End Sub\n"
+                              "End Class\n"},
+        {"Form1.vb", "Public Class Form1\n"
+                     "    Private ReadOnly service As New CustomerService()\n"
+                     "    Private Sub SaveButton_Click(sender As Object, e As EventArgs) "
+                     "Handles SaveButton.Click\n"
+                     "        service.Save(\"x\")\n"
+                     "        UPDATETITLE()\n"
+                     "    End Sub\n"
+                     "    Private Sub UpdateTitle()\n"
+                     "    End Sub\n"
+                     "End Class\n"},
+        {"CustomerService.vb", "Public Interface ICustomerStore\n"
+                               "    Sub Save(name As String)\n"
+                               "End Interface\n"
+                               "Public Class CustomerService\n"
+                               "    Implements ICustomerStore\n"
+                               "    Public Sub Save(name As String) Implements ICustomerStore.Save\n"
+                               "    End Sub\n"
+                               "End Class\n"
+                               "Public Class PremiumService\n"
+                               "    Inherits CustomerService\n"
+                               "End Class\n"}};
+    LangProj lp;
+    cbm_store_t *store = lang_index_files(&lp, f, 3);
+    ASSERT_TRUE(store != NULL);
+    int implements =
+        edges_between_names(store, lp.project, "CustomerService", "IMPLEMENTS", "ICustomerStore");
+    int inherits =
+        edges_between_names(store, lp.project, "PremiumService", "INHERITS", "CustomerService");
+    int handles = edges_between_names(store, lp.project, "SaveButton_Click", "USAGE", "SaveButton");
+    int cross_call = edges_between_names(store, lp.project, "SaveButton_Click", "CALLS", "Save");
+    int folded_call =
+        edges_between_names(store, lp.project, "SaveButton_Click", "CALLS", "UpdateTitle");
+    lang_cleanup(&lp, store);
+    ASSERT_TRUE(implements >= 1);
+    ASSERT_TRUE(inherits >= 1);
+    ASSERT_TRUE(handles >= 1);
+    ASSERT_TRUE(cross_call >= 1);
+    ASSERT_TRUE(folded_call >= 1);
+    PASS();
+}
+
+/* VB.NET writes indexing like a call. `items(0)` and `Me.cache("k")` index a
+ * Field: the method references it (a USAGE, as C#'s `items[0]` does) and
+ * calls nothing, while `Compute(1)` stays a call. */
+TEST(contract_visualbasic_indexing_is_a_field_usage) {
+    static const LangFile f[] = {{"Worker.vb", "Public Class Worker\n"
+                                               "    Private items As New List(Of String)()\n"
+                                               "    Private cache As Dictionary(Of String, Integer)\n"
+                                               "    Public Sub Indexed()\n"
+                                               "        Dim x = items(0)\n"
+                                               "        Dim y = Me.cache(\"k\")\n"
+                                               "        Compute(1)\n"
+                                               "    End Sub\n"
+                                               "    Private Function Compute(v As Integer) As Integer\n"
+                                               "        Return v\n"
+                                               "    End Function\n"
+                                               "End Class\n"}};
+    LangProj lp;
+    cbm_store_t *store = lang_index_files(&lp, f, 1);
+    ASSERT_TRUE(store != NULL);
+    int items_usage = edges_between_names(store, lp.project, "Indexed", "USAGE", "items");
+    int cache_usage = edges_between_names(store, lp.project, "Indexed", "USAGE", "cache");
+    int items_call = edges_between_names(store, lp.project, "Indexed", "CALLS", "items");
+    int cache_call = edges_between_names(store, lp.project, "Indexed", "CALLS", "cache");
+    int compute_call = edges_between_names(store, lp.project, "Indexed", "CALLS", "Compute");
+    int compute_usage = edges_between_names(store, lp.project, "Indexed", "USAGE", "Compute");
+    lang_cleanup(&lp, store);
+    ASSERT_EQ(items_usage, 1);
+    ASSERT_EQ(cache_usage, 1);
+    ASSERT_EQ(items_call, 0);
+    ASSERT_EQ(cache_call, 0);
+    ASSERT_EQ(compute_call, 1);
+    ASSERT_EQ(compute_usage, 0);
+    PASS();
+}
+
+/* An enum member is never called. `Refresh()` in a Form calls the framework's
+ * Form.Refresh; the only `Refresh` the project defines is an enum member,
+ * which the short-name registry would hand back. No CALLS edge may land on
+ * it, while `Draw()` stays a call. */
+TEST(contract_visualbasic_call_never_lands_on_enum_member) {
+    static const LangFile f[] = {{"Symbols.vb", "Public Enum Symbol\n"
+                                                "    Refresh\n"
+                                                "    Save\n"
+                                                "End Enum\n"},
+                                 {"MainForm.vb", "Public Class MainForm\n"
+                                                 "    Public Sub Reload()\n"
+                                                 "        Refresh()\n"
+                                                 "        Draw()\n"
+                                                 "    End Sub\n"
+                                                 "    Private Sub Draw()\n"
+                                                 "    End Sub\n"
+                                                 "End Class\n"}};
+    LangProj lp;
+    cbm_store_t *store = lang_index_files(&lp, f, 2);
+    ASSERT_TRUE(store != NULL);
+    int enum_call = edges_between_names(store, lp.project, "Reload", "CALLS", "Refresh");
+    int method_call = edges_between_names(store, lp.project, "Reload", "CALLS", "Draw");
+    lang_cleanup(&lp, store);
+    ASSERT_EQ(enum_call, 0);
+    ASSERT_EQ(method_call, 1);
+    PASS();
 }
 
 TEST(contract_all_grammars_in_graph) {
@@ -859,6 +1059,9 @@ static const CallCase CALL_CASES[] = {
      "fn helper(x: felt252) -> felt252 {\n    x + 1\n}\n\nfn run() -> felt252 {\n    "
      "helper(41)\n}\n",
      true, NULL},
+    {"chialisp", "a.clsp",
+     "(mod ()\n  (defun helper (x)\n    (* x 2))\n  (defun run ()\n    (helper 21))\n)\n", true,
+     NULL},
     {"clojure", "a.clj", "(defn helper [] 42)\n\n(defn run [] (helper))\n", false,
      "lisp: call is a list_lit whose head is a sym_lit (not a field, not a first-child "
      "'identifier'); no lisp branch in extract_callee_name"},
@@ -1014,9 +1217,12 @@ static const char *ALL_EDGE_TYPES[] = {"CALLS",
                                        "IMPORTS",
                                        "INHERITS",
                                        "INFRA_MAPS",
+                                       "MENTIONS",
                                        "OVERRIDE",
+                                       "REFERENCES_FILE",
                                        "SEMANTICALLY_RELATED",
                                        "SIMILAR_TO",
+                                       "SPAWNS",
                                        "TESTS_FILE",
                                        "TESTS",
                                        "TRPC_CALLS",
@@ -1498,6 +1704,87 @@ TEST(contract_edge_infra_routes_from_deploy_configs_still_minted) {
     PASS();
 }
 
+/* #2388: the YAML key-path walk kept its pending mappings in a 256-frame stack
+ * and stopped pushing once full. A `data:` payload block with more nested
+ * entries than that lost the full `data.<entry>.webhook_url` path of every entry
+ * past the cap; only the shorter per-mapping refs survived, the payload deny
+ * never saw them, and each of those values minted an infra Route (44 of 300
+ * here). Every payload value must stay unminted however wide the block is. */
+enum { WIDE_PAYLOAD_ENTRIES = 300 };
+
+TEST(contract_edge_no_infra_routes_from_wide_payload_block_issue2388) {
+    size_t cap = (size_t)WIDE_PAYLOAD_ENTRIES * 64 + 16;
+    char *src = malloc(cap);
+    ASSERT_NOT_NULL(src);
+    size_t pos = (size_t)snprintf(src, cap, "data:\n");
+    for (int i = 0; i < WIDE_PAYLOAD_ENTRIES; i++) {
+        pos +=
+            (size_t)snprintf(src + pos, cap - pos,
+                             "  svc%d:\n    webhook_url: https://h%d.payload.example/hook\n", i, i);
+    }
+    LangProj lp;
+    LangFile f[] = {{"service.yaml", src}};
+    cbm_store_t *store = lang_index_files(&lp, f, 1);
+    ASSERT_NOT_NULL(store);
+    int routes = count_infra_routes_matching(store, lp.project, "payload.example");
+    if (routes != 0) {
+        fprintf(stderr, "  [2388] FAIL wide payload block minted %d infra routes (expected 0)\n",
+                routes);
+    }
+    ASSERT_EQ(routes, 0);
+    lang_cleanup(&lp, store);
+    free(src);
+    PASS();
+}
+
+/* A config URL becomes an infra Route only under a key that names an endpoint
+ * this service exposes. Reference links are not: across 17 infra repositories
+ * the infra Routes were changelog `pull_request` links (deckhouse 6,240),
+ * alert `runbook_url`s, chart `home`/`source`, kubeconfig `server`s, Argo
+ * `repoURL`s and docs `link`s -- and one root handler took all of them. */
+TEST(contract_edge_no_infra_routes_from_reference_links) {
+    LangProj lp;
+    static const LangFile f[] = {
+        {"CHANGELOG/v1.29.yml", "candi:\n"
+                                "  fixes:\n"
+                                "    - summary: fix a race\n"
+                                "      pull_request: https://github.com/org/repo/pull/1234\n"},
+        {"modules/cni/oss.yaml", "- name: Cilium\n"
+                                 "  link: https://github.com/cilium/cilium\n"},
+        {"charts/app/alerts.yaml", "groups:\n"
+                                   "  - name: app\n"
+                                   "    rules:\n"
+                                   "      - alert: Down\n"
+                                   "        annotations:\n"
+                                   "          runbook_url: https://runbooks.example.io/down\n"},
+        {"apps/app.yaml", "spec:\n"
+                          "  source:\n"
+                          "    repoURL: https://charts.example.io/stable\n"
+                          "  home: https://app.example.io\n"}};
+    cbm_store_t *store = lang_index_files(&lp, f, 4);
+    ASSERT_NOT_NULL(store);
+    ASSERT_EQ(count_infra_routes_matching(store, lp.project, "https://"), 0);
+    lang_cleanup(&lp, store);
+    PASS();
+}
+
+/* The endpoint keys keep minting in their camelCase / _url spellings. */
+TEST(contract_edge_infra_routes_from_endpoint_key_spellings) {
+    LangProj lp;
+    static const LangFile f[] = {
+        {"pubsub.yaml", "subscriptions:\n"
+                        "  - name: orders\n"
+                        "    pushEndpoint: https://orders.internal.example/push\n"},
+        {"hooks.yaml", "payments:\n"
+                       "  callbackUrl: https://pay.internal.example/callback\n"}};
+    cbm_store_t *store = lang_index_files(&lp, f, 2);
+    ASSERT_NOT_NULL(store);
+    ASSERT_TRUE(count_infra_routes_matching(store, lp.project, "orders.internal.example") >= 1);
+    ASSERT_TRUE(count_infra_routes_matching(store, lp.project, "pay.internal.example") >= 1);
+    lang_cleanup(&lp, store);
+    PASS();
+}
+
 /* True if some CALLS edge's TARGET node carries `label` and a QN ending with
  * `qn_suffix` — i.e. the call resolved to that specific definition. */
 static int calls_edge_targets(cbm_store_t *store, const char *project, const char *label,
@@ -1704,10 +1991,11 @@ TEST(contract_edge_parallel_service_edges) {
     if (store) {
         sqlite3_stmt *stmt = NULL;
         sqlite3 *db = cbm_store_get_db(store);
-        if (db && sqlite3_prepare_v2(db,
-                                    "SELECT count(*) FROM edges WHERE properties IS NOT NULL "
-                                    "AND properties != '' AND json_valid(properties)=0;",
-                                    -1, &stmt, NULL) == SQLITE_OK &&
+        if (db &&
+            sqlite3_prepare_v2(db,
+                               "SELECT count(*) FROM edges WHERE properties IS NOT NULL "
+                               "AND properties != '' AND json_valid(properties)=0;",
+                               -1, &stmt, NULL) == SQLITE_OK &&
             sqlite3_step(stmt) == SQLITE_ROW) {
             invalid_props = sqlite3_column_int(stmt, 0);
         }
@@ -1809,6 +2097,10 @@ SUITE(lang_contract) {
     RUN_TEST(contract_typescript_relative_import);
 
     /* Graph-level breadth across all grammars (P4). */
+    RUN_TEST(contract_chialisp_constant_resolves_across_files);
+    RUN_TEST(contract_visualbasic_winforms_graph);
+    RUN_TEST(contract_visualbasic_indexing_is_a_field_usage);
+    RUN_TEST(contract_visualbasic_call_never_lands_on_enum_member);
     RUN_TEST(contract_all_grammars_in_graph);
 
     /* CALLS-edge breadth across non-LSP languages (P5). */
@@ -1840,6 +2132,9 @@ SUITE(lang_contract) {
     RUN_TEST(contract_edge_python_aliased_import_call_resolves_issue988);
     RUN_TEST(contract_edge_no_infra_routes_from_ci_configs_issue999);
     RUN_TEST(contract_edge_infra_routes_from_deploy_configs_still_minted);
+    RUN_TEST(contract_edge_no_infra_routes_from_wide_payload_block_issue2388);
+    RUN_TEST(contract_edge_no_infra_routes_from_reference_links);
+    RUN_TEST(contract_edge_infra_routes_from_endpoint_key_spellings);
     RUN_TEST(contract_edge_commonjs_require_call_resolves_issue871);
     RUN_TEST(contract_edge_depends_on);
     RUN_TEST(contract_edge_parallel_service_edges);

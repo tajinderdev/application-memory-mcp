@@ -21,7 +21,7 @@ static char *sdup(const char *s) {
         return NULL;
     }
     size_t len = strlen(s);
-    char *d = cbm_malloc(len + SKIP_ONE);
+    char *d = cbm_db_malloc(len + SKIP_ONE);
     if (d) {
         memcpy(d, s, len + SKIP_ONE);
     }
@@ -68,14 +68,14 @@ static int run_mongosh(const char *connection_string, const char *js_code,
     }
 
     size_t cap = CBM_SZ_4K;
-    char *buf = cbm_calloc(cap, 1);
+    char *buf = cbm_db_calloc(cap, 1);
     size_t len = 0;
     char line[CBM_SZ_4K];
     while (fgets(line, sizeof(line), fp)) {
         size_t llen = strlen(line);
         if (len + llen + 1 > cap) {
             cap = (len + llen + 1) * CBM_SZ_2;
-            buf = cbm_realloc(buf, cap);
+            buf = cbm_db_realloc(buf, cap);
         }
         memcpy(buf + len, line, llen);
         len += llen;
@@ -88,7 +88,7 @@ static int run_mongosh(const char *connection_string, const char *js_code,
     int rc = pclose(fp);
 #endif
     if (rc != 0) {
-        cbm_free(buf);
+        cbm_db_free(buf);
         return -1;
     }
     *output_out = buf;
@@ -147,14 +147,14 @@ int cbm_db_introspect_mongodb(const cbm_db_connect_opts_t *opts, cbm_db_result_t
         return -1;
     }
     out->database_name = sdup(trim(dbname_out));
-    cbm_free(dbname_out);
+    cbm_db_free(dbname_out);
     out->host = sdup("remote");
 
     /* Get server version. */
     char *ver_out = NULL;
     if (run_mongosh(opts->connection_string, "db.version()", &ver_out) == 0) {
         out->version = sdup(trim(ver_out));
-        cbm_free(ver_out);
+        cbm_db_free(ver_out);
     } else {
         out->version = sdup("unknown");
     }
@@ -170,7 +170,7 @@ int cbm_db_introspect_mongodb(const cbm_db_connect_opts_t *opts, cbm_db_result_t
 
     /* Parse collection names JSON array. */
     yyjson_doc *coll_doc = yyjson_read(trim(coll_out), strlen(trim(coll_out)), 0);
-    cbm_free(coll_out);
+    cbm_db_free(coll_out);
     if (!coll_doc) {
         out->error = sdup("failed to parse MongoDB collection list");
         return -1;
@@ -181,9 +181,9 @@ int cbm_db_introspect_mongodb(const cbm_db_connect_opts_t *opts, cbm_db_result_t
 
     /* MongoDB uses a single implicit schema. */
     out->schema_count = 1;
-    out->schemas = cbm_calloc(1, sizeof(cbm_db_schema_t));
+    out->schemas = cbm_db_calloc(1, sizeof(cbm_db_schema_t));
     out->schemas[0].name = sdup("default");
-    out->schemas[0].tables = cbm_calloc((size_t)(coll_count > 0 ? coll_count : 1),
+    out->schemas[0].tables = cbm_db_calloc((size_t)(coll_count > 0 ? coll_count : 1),
                                         sizeof(cbm_db_table_t));
 
     int ti = 0;
@@ -214,7 +214,7 @@ int cbm_db_introspect_mongodb(const cbm_db_connect_opts_t *opts, cbm_db_result_t
         char *count_out = NULL;
         if (run_mongosh(opts->connection_string, count_js, &count_out) == 0) {
             tbl->row_count_estimate = atoll(trim(count_out));
-            cbm_free(count_out);
+            cbm_db_free(count_out);
         } else {
             tbl->row_count_estimate = -1;
         }
@@ -234,12 +234,12 @@ int cbm_db_introspect_mongodb(const cbm_db_connect_opts_t *opts, cbm_db_result_t
         char *schema_out = NULL;
         if (run_mongosh(opts->connection_string, schema_js, &schema_out) == 0) {
             yyjson_doc *sdoc = yyjson_read(trim(schema_out), strlen(trim(schema_out)), 0);
-            cbm_free(schema_out);
+            cbm_db_free(schema_out);
             if (sdoc) {
                 yyjson_val *sroot = yyjson_doc_get_root(sdoc);
                 int field_count = yyjson_obj_size(sroot);
                 if (field_count > 0) {
-                    tbl->columns = cbm_calloc((size_t)field_count, sizeof(cbm_db_column_t));
+                    tbl->columns = cbm_db_calloc((size_t)field_count, sizeof(cbm_db_column_t));
                     int ci = 0;
                     yyjson_obj_iter siter;
                     yyjson_obj_iter_init(sroot, &siter);
@@ -277,12 +277,12 @@ int cbm_db_introspect_mongodb(const cbm_db_connect_opts_t *opts, cbm_db_result_t
         char *idx_out = NULL;
         if (run_mongosh(opts->connection_string, idx_js, &idx_out) == 0) {
             yyjson_doc *idoc = yyjson_read(trim(idx_out), strlen(trim(idx_out)), 0);
-            cbm_free(idx_out);
+            cbm_db_free(idx_out);
             if (idoc) {
                 yyjson_val *iarr = yyjson_doc_get_root(idoc);
                 int idx_count = yyjson_arr_size(iarr);
                 if (idx_count > 0) {
-                    tbl->indexes = cbm_calloc((size_t)idx_count, sizeof(cbm_db_index_t));
+                    tbl->indexes = cbm_db_calloc((size_t)idx_count, sizeof(cbm_db_index_t));
                     int ii = 0;
                     yyjson_val *ival;
                     yyjson_arr_iter iiter;
@@ -305,7 +305,7 @@ int cbm_db_introspect_mongodb(const cbm_db_connect_opts_t *opts, cbm_db_result_t
                             int kcnt = yyjson_obj_size(key_val);
                             if (kcnt > 0) {
                                 tbl->indexes[ii].columns =
-                                    cbm_calloc((size_t)kcnt, sizeof(char *));
+                                    cbm_db_calloc((size_t)kcnt, sizeof(char *));
                                 int ki = 0;
                                 yyjson_obj_iter kiter;
                                 yyjson_obj_iter_init(key_val, &kiter);

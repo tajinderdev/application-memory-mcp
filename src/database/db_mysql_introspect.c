@@ -20,7 +20,7 @@ static char *sdup(const char *s) {
         return NULL;
     }
     size_t len = strlen(s);
-    char *d = cbm_malloc(len + SKIP_ONE);
+    char *d = cbm_db_malloc(len + SKIP_ONE);
     if (d) {
         memcpy(d, s, len + SKIP_ONE);
     }
@@ -170,14 +170,14 @@ static int run_mysql(const char *connection_string, const char *query, char **ou
     }
 
     size_t cap = CBM_SZ_4K;
-    char *buf = cbm_calloc(cap, 1);
+    char *buf = cbm_db_calloc(cap, 1);
     size_t len = 0;
     char line[CBM_SZ_4K];
     while (fgets(line, sizeof(line), fp)) {
         size_t llen = strlen(line);
         if (len + llen + 1 > cap) {
             cap = (len + llen + 1) * CBM_SZ_2;
-            buf = cbm_realloc(buf, cap);
+            buf = cbm_db_realloc(buf, cap);
         }
         memcpy(buf + len, line, llen);
         len += llen;
@@ -190,7 +190,7 @@ static int run_mysql(const char *connection_string, const char *query, char **ou
     int rc = pclose(fp);
 #endif
     if (rc != 0) {
-        cbm_free(buf);
+        cbm_db_free(buf);
         return -1;
     }
     *output_out = buf;
@@ -241,13 +241,13 @@ int cbm_db_introspect_mysql(const cbm_db_connect_opts_t *opts, cbm_db_result_t *
         return -1;
     }
     out->version = sdup(trim(version_out));
-    cbm_free(version_out);
+    cbm_db_free(version_out);
     out->database_name = sdup(parts.database);
     out->host = sdup(parts.host[0] ? parts.host : "localhost");
 
     /* MySQL has a single schema per connection (the database). */
     out->schema_count = 1;
-    out->schemas = cbm_calloc(1, sizeof(cbm_db_schema_t));
+    out->schemas = cbm_db_calloc(1, sizeof(cbm_db_schema_t));
     out->schemas[0].name = sdup(parts.database);
 
     /* List tables. */
@@ -285,9 +285,9 @@ int cbm_db_introspect_mysql(const cbm_db_connect_opts_t *opts, cbm_db_result_t *
         }
         tline = strtok(NULL, "\n");
     }
-    cbm_free(tbl_out);
+    cbm_db_free(tbl_out);
 
-    out->schemas[0].tables = cbm_calloc((size_t)tbl_count, sizeof(cbm_db_table_t));
+    out->schemas[0].tables = cbm_db_calloc((size_t)tbl_count, sizeof(cbm_db_table_t));
     memcpy(out->schemas[0].tables, tbls, (size_t)tbl_count * sizeof(cbm_db_table_t));
     out->schemas[0].table_count = tbl_count;
 
@@ -334,10 +334,10 @@ int cbm_db_introspect_mysql(const cbm_db_connect_opts_t *opts, cbm_db_result_t *
                 }
                 cline = strtok(NULL, "\n");
             }
-            cbm_free(col_out);
+            cbm_db_free(col_out);
 
             if (col_count > 0) {
-                tbl->columns = cbm_calloc((size_t)col_count, sizeof(cbm_db_column_t));
+                tbl->columns = cbm_db_calloc((size_t)col_count, sizeof(cbm_db_column_t));
                 memcpy(tbl->columns, cols, (size_t)col_count * sizeof(cbm_db_column_t));
                 tbl->column_count = col_count;
             }
@@ -370,20 +370,20 @@ int cbm_db_introspect_mysql(const cbm_db_connect_opts_t *opts, cbm_db_result_t *
                     fks[fk_count].target_schema = NULL;
                     fks[fk_count].on_delete = sdup("RESTRICT");
                     fks[fk_count].on_update = sdup("RESTRICT");
-                    fks[fk_count].source_columns = cbm_calloc(1, sizeof(char *));
+                    fks[fk_count].source_columns = cbm_db_calloc(1, sizeof(char *));
                     fks[fk_count].source_columns[0] = sdup(ffields[1]);
                     fks[fk_count].source_column_count = 1;
-                    fks[fk_count].target_columns = cbm_calloc(1, sizeof(char *));
+                    fks[fk_count].target_columns = cbm_db_calloc(1, sizeof(char *));
                     fks[fk_count].target_columns[0] = sdup(ffields[CBM_SZ_3]);
                     fks[fk_count].target_column_count = 1;
                     fk_count++;
                 }
                 fkline = strtok(NULL, "\n");
             }
-            cbm_free(fk_out);
+            cbm_db_free(fk_out);
 
             if (fk_count > 0) {
-                tbl->foreign_keys = cbm_calloc((size_t)fk_count, sizeof(cbm_db_fk_t));
+                tbl->foreign_keys = cbm_db_calloc((size_t)fk_count, sizeof(cbm_db_fk_t));
                 memcpy(tbl->foreign_keys, fks, (size_t)fk_count * sizeof(cbm_db_fk_t));
                 tbl->fk_count = fk_count;
             }

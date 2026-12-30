@@ -13,6 +13,7 @@ extern const TSLanguage *tree_sitter_rust(void);
 extern const TSLanguage *tree_sitter_java(void);
 extern const TSLanguage *tree_sitter_cpp(void);
 extern const TSLanguage *tree_sitter_c_sharp(void);
+extern const TSLanguage *tree_sitter_vbnet(void);
 extern const TSLanguage *tree_sitter_php_only(void);
 extern const TSLanguage *tree_sitter_lua(void);
 extern const TSLanguage *tree_sitter_scala(void);
@@ -80,6 +81,7 @@ extern const TSLanguage *tree_sitter_powershell(void);
 extern const TSLanguage *tree_sitter_pascal(void);
 extern const TSLanguage *tree_sitter_d(void);
 extern const TSLanguage *tree_sitter_scheme(void);
+extern const TSLanguage *tree_sitter_chialisp(void);
 extern const TSLanguage *tree_sitter_fennel(void);
 extern const TSLanguage *tree_sitter_fish(void);
 extern const TSLanguage *tree_sitter_awk(void);
@@ -167,9 +169,44 @@ extern const TSLanguage *tree_sitter_pine(void);
 extern const TSLanguage *tree_sitter_mojo(void);
 extern const TSLanguage *tree_sitter_objectscript_udl(void);
 extern const TSLanguage *tree_sitter_objectscript_routine(void);
+extern const TSLanguage *tree_sitter_arkts(void);
+extern const TSLanguage *tree_sitter_plsql(void);
 
 // -- Empty sentinel --
 static const char *empty_types[] = {NULL};
+
+// ==================== STRUCTURED TEXT (IEC 61131-3) ====================
+// Every node name below was taken from the grammar's node-types.json at the
+// pinned commit, not guessed.
+extern const TSLanguage *tree_sitter_iec61131_3_st(void);
+// An INTERFACE member is a *_signature, not a *_declaration - verified by
+// parsing: an INTERFACE contains method_signature/property_signature and no
+// method_declaration/property_declaration at all.
+// FUNCTION_BLOCK and PROGRAM are class-like: they OWN methods and properties.
+// They must not be in function_node_types: the def-walker would match the
+// block, emit one node spanning all of it and stop descending (it descends
+// into a matched function only for an allowlist of languages that does not
+// include ST), so the block's own methods and properties would be lost, while
+// an INTERFACE's members still arrive via the class-body path.
+// Do NOT list them in both arrays: the function branch runs first and wins.
+static const char *st_func_types[] = {"method_declaration", "method_signature",
+                                      "function_declaration", NULL};
+// "TYPE T_X : INT; END_TYPE" parses as a NAMELESS type_declaration wrapping a
+// type_definition that carries name='T_X'. Selecting the wrapper loses the name.
+static const char *st_class_types[] = {"function_block_declaration", "program_declaration",
+                                       "interface_declaration", "type_definition", NULL};
+static const char *st_field_types[] = {"property_declaration", "property_signature", NULL};
+static const char *st_module_types[] = {"source_file", NULL};
+static const char *st_call_types[] = {"call_expression", "invocation_statement", NULL};
+// The dependency is "USING N;" (using_directive). A namespace_declaration is the
+// file DECLARING a namespace, which is the opposite of an import - registering it
+// produced an import edge pointing at the file's own namespace.
+static const char *st_import_types[] = {"using_directive", NULL};
+static const char *st_branch_types[] = {"if_statement",    "case_statement",   "for_statement",
+                                        "while_statement", "repeat_statement", NULL};
+static const char *st_var_types[] = {"variable_declaration", NULL};
+static const char *st_assign_types[] = {"assignment_statement", "reference_assignment_statement",
+                                        NULL};
 
 // ==================== GO ====================
 static const char *go_func_types[] = {"function_declaration", "method_declaration", "method_elem",
@@ -250,6 +287,23 @@ static const char *ts_class_types[] = {"class_declaration",
                                        NULL};
 static const char *ts_decorator_types[] = {"decorator", NULL};
 
+// ==================== ARKTS (HarmonyOS .ets) ====================
+// TypeScript-superset grammar (first-party tree-sitter-typescript fork).
+// Reuses the JS/TS arrays and adds the ArkUI constructs: `@Component struct`
+// components are class-like containers (struct_declaration), and their
+// decorated state members (public_field_definition) are extracted as fields
+// so @State/@Prop/@Link/... properties are findable.
+static const char *arkts_class_types[] = {"class_declaration",
+                                          "class",
+                                          "abstract_class_declaration",
+                                          "struct_declaration",
+                                          "enum_declaration",
+                                          "interface_declaration",
+                                          "type_alias_declaration",
+                                          "internal_module",
+                                          NULL};
+static const char *arkts_field_types[] = {"public_field_definition", NULL};
+
 // ==================== QML (Qt) ====================
 // QMLJS grammar is a TypeScript superset plus declarative ui_* nodes, so the
 // JS/TS function, call, branch, variable and module arrays are reused as-is.
@@ -283,6 +337,8 @@ static const char *cfscript_import_types[] = {"import_statement", "import", NULL
 static const char *cfml_func_types[] = {"cf_function_tag", "function_declaration",
                                         "function_expression", NULL};
 static const char *cfml_call_types[] = {"call_expression", NULL};
+static const char *cfml_import_types[] = {"cf_selfclose_tag", "cf_start_tag",
+                                          "cf_start_tag_with_selfclose", NULL};
 static const char *cfml_branch_types[] = {
     "cf_if_tag",     "cf_elseif_tag",   "cf_else_tag",      "if_statement",
     "for_statement", "while_statement", "switch_statement", NULL};
@@ -345,14 +401,16 @@ static const char *cpp_branch_types[] = {"if_statement",    "for_statement",    
                                          "while_statement", "switch_statement", "case_statement",
                                          "try_statement",   "catch_clause",     NULL};
 static const char *cpp_var_types[] = {"declaration", NULL};
+/* No update_expression here, unlike C: a bare C++ name can be an implicit-this
+ * member, so a local counter's `i++` would bind by name to an unrelated member. */
 static const char *cpp_assign_types[] = {"assignment_expression", NULL};
 static const char *cpp_throw_types[] = {"throw_statement", NULL};
 
 // ==================== C# ====================
-static const char *cs_func_types[] = {"destructor_declaration",      "local_function_statement",
-                                      "function_pointer_type",       "constructor_declaration",
-                                      "anonymous_method_expression", "lambda_expression",
-                                      "method_declaration",          NULL};
+static const char *cs_func_types[] = {
+    "destructor_declaration",  "local_function_statement",    "function_pointer_type",
+    "constructor_declaration", "anonymous_method_expression", "lambda_expression",
+    "method_declaration",      "operator_declaration",        NULL};
 static const char *cs_class_types[] = {"class_declaration",
                                        "struct_declaration",
                                        "enum_declaration",
@@ -376,6 +434,36 @@ static const char *cs_assign_types[] = {"assignment_expression", "postfix_unary_
                                         "prefix_unary_expression", NULL};
 static const char *cs_throw_types[] = {"throw_statement", "throw_expression", NULL};
 static const char *cs_decorator_types[] = {"attribute", NULL};
+
+// ==================== VB.NET ====================
+// Node kinds from the vendored vbnet grammar (govindbanura/tree-sitter-vbnet
+// with CodeGraph's patch; see vendored grammar MANIFEST.md). Sub and Function
+// both parse as method_declaration, MustOverride members as
+// abstract_method_declaration and Declare members as
+// external_method_declaration. A VB Module is a static-class-like container
+// so it rides in class_types; class_label_for_kind's default labels it, and a
+// Structure, "Class", while interface_declaration/enum_declaration get
+// "Interface"/"Enum" like C#'s. VB uses one parenthesised form for calls and
+// indexing: `F()` parses as invocation_expression, `F(x)` as
+// array_access_expression, so both are call nodes.
+static const char *vb_func_types[] = {"method_declaration",           "constructor_declaration",
+                                      "interface_method_declaration", "abstract_method_declaration",
+                                      "external_method_declaration",  NULL};
+static const char *vb_class_types[] = {"class_declaration",     "module_declaration",
+                                       "structure_declaration", "interface_declaration",
+                                       "enum_declaration",      NULL};
+static const char *vb_module_types[] = {"source_file", NULL};
+static const char *vb_call_types[] = {"invocation_expression", "array_access_expression",
+                                      "object_creation_expression", NULL};
+static const char *vb_import_types[] = {"imports_statement", NULL};
+static const char *vb_branch_types[] = {
+    "if_statement", "for_statement",    "for_each_statement", "while_statement",
+    "do_statement", "select_statement", "try_statement",      NULL};
+static const char *vb_var_types[] = {"field_declaration", "declaration_statement", NULL};
+static const char *vb_field_types[] = {"field_declaration", "property_declaration", NULL};
+static const char *vb_assign_types[] = {"assignment_statement", NULL};
+static const char *vb_throw_types[] = {"throw_statement", NULL};
+static const char *vb_decorator_types[] = {"attribute", NULL};
 
 // ==================== PHP ====================
 static const char *php_func_types[] = {"function_static_declaration", "anonymous_function",
@@ -470,7 +558,7 @@ static const char *c_branch_types[] = {"if_statement",
                                        "case_statement",
                                        NULL};
 static const char *c_var_types[] = {"declaration", NULL};
-static const char *c_assign_types[] = {"assignment_expression", NULL};
+static const char *c_assign_types[] = {"assignment_expression", "update_expression", NULL};
 
 // ==================== BASH ====================
 static const char *bash_func_types[] = {"function_definition", NULL};
@@ -550,8 +638,11 @@ static const char *objc_assign_types[] = {"assignment_expression", NULL};
 // protocol_function_declaration: a protocol's method requirements. Needed here as
 // well as in the name resolvers — extract_class_methods gates on this set, so
 // without the entry the requirement is walked and then discarded.
-static const char *swift_func_types[] = {"function_declaration", "protocol_function_declaration",
-                                         "macro_declaration", NULL};
+static const char *swift_func_types[] = {
+    "function_declaration", "protocol_function_declaration",
+    "macro_declaration",    "init_declaration",
+    "deinit_declaration",   NULL,
+};
 // KNOWN GAP: struct_declaration and enum_declaration are not node types in the
 // vendored tree-sitter-swift grammar — it models both as class_declaration — so
 // these two entries never match anything, and a bare Swift `enum` is labeled
@@ -574,8 +665,9 @@ static const char *swift_decorator_types[] = {"attribute", NULL};
 // ==================== DART ====================
 static const char *dart_func_types[] = {"function_signature", "method_signature",
                                         "lambda_expression", NULL};
-static const char *dart_class_types[] = {"class_definition", "enum_declaration",
-                                         "mixin_declaration", "type_alias", NULL};
+static const char *dart_class_types[] = {"class_definition",  "enum_declaration",
+                                         "mixin_declaration", "extension_declaration",
+                                         "type_alias",        NULL};
 static const char *dart_field_types[] = {"declaration", NULL};
 static const char *dart_module_types[] = {"program", NULL};
 static const char *dart_call_types[] = {"selector", "new_expression", NULL};
@@ -870,9 +962,18 @@ static const char *graphql_field_types[] = {"field_definition", "input_value_def
 // ==================== Embedded sub-languages ====================
 // Host grammars (Svelte/Vue/HTML/Astro) treat <script> bodies as raw_text and
 // do not recurse into them. Declaring the host's script-content node here lets
-// the generic embedded-imports walker re-parse that slice with the JS grammar
-// so the existing ES import extractor sees real import_statement nodes.
+// the generic embedded walker re-parse that slice with the declared grammar so
+// its definitions, imports and calls extract in host-file coordinates. The
+// declared language is the default; a <script lang=> attribute overrides it.
 // Terminator: an entry whose script_node_type is NULL.
+static const CBMEmbeddedLangSpec cfml_embedded_imports[] = {
+    /* Tag-dialect CFML keeps <cfscript> bodies as opaque cf_script_content;
+     * re-parse them with the cfscript grammar through the shared included-
+     * ranges machinery so defs (and calls) inside legacy components extract
+     * with absolute coordinates. Distilled from #1412. */
+    {"cf_script_tag", "cf_script_content", CBM_LANG_CFSCRIPT},
+    {NULL, NULL, 0},
+};
 static const CBMEmbeddedLangSpec vue_embedded_imports[] = {
     {"script_element", "raw_text", CBM_LANG_JAVASCRIPT},
     {NULL, NULL, 0},
@@ -887,10 +988,12 @@ static const CBMEmbeddedLangSpec html_embedded_imports[] = {
 };
 static const CBMEmbeddedLangSpec astro_embedded_imports[] = {
     /* Astro component scripts live in the `---` frontmatter fence, which the
-     * grammar keeps as an unparsed frontmatter_js_block. Re-parse that slice
-     * with the JS grammar so `import X from './X.astro'` becomes a real edge. */
-    {"frontmatter", "frontmatter_js_block", CBM_LANG_JAVASCRIPT},
-    {"script_element", "raw_text", CBM_LANG_JAVASCRIPT},
+     * grammar keeps as an unparsed frontmatter_js_block. Astro type-checks the
+     * fence and its <script> bodies as TypeScript without any lang= attribute
+     * saying so (the fence cannot carry one), so TypeScript is the deliberate
+     * default for both; it parses untyped JavaScript unchanged. */
+    {"frontmatter", "frontmatter_js_block", CBM_LANG_TYPESCRIPT},
+    {"script_element", "raw_text", CBM_LANG_TYPESCRIPT},
     {NULL, NULL, 0},
 };
 
@@ -1007,6 +1110,7 @@ static const char *solidity_field_types[] = {"state_variable_declaration", "stru
 static const char *solidity_call_types[] = {"call_expression", "call", "new_expression", NULL};
 static const char *solidity_import_types[] = {"import_directive", "import", "using_directive",
                                               NULL};
+static const char *solidity_decorator_types[] = {"modifier_invocation", NULL};
 static const char *solidity_branch_types[] = {"if_statement",    "for_statement",
                                               "while_statement", "do_while_statement",
                                               "try_statement",   NULL};
@@ -1080,6 +1184,13 @@ static const char *scheme_func_types[] = {"list", NULL};
 static const char *scheme_call_types[] = {"list", NULL};
 static const char *scheme_var_types[] = {"symbol", NULL};
 static const char *scheme_module_types[] = {"program", NULL};
+// Chialisp: a deliberately generic s-expression grammar (tools/tree-sitter-chialisp).
+// Every parenthesized form is a `list` and every atom a `symbol`; which lists are
+// definitions is decided in extract_defs.c, not by the parser. Root is `source_file`.
+static const char *chialisp_func_types[] = {"list", NULL};
+static const char *chialisp_call_types[] = {"list", NULL};
+static const char *chialisp_var_types[] = {"symbol", NULL};
+static const char *chialisp_module_types[] = {"source_file", NULL};
 static const char *fennel_func_types[] = {"fn", "lambda", "hashfn", NULL};
 static const char *fennel_call_types[] = {"list", NULL};
 static const char *fennel_branch_types[] = {"each", "for", "match", NULL};
@@ -1559,11 +1670,21 @@ static const char *tlaplus_branch_types[] = {"if_then_else", "case", NULL};
 static const char *tlaplus_var_types[] = {"variable_declaration", NULL};
 static const char *tlaplus_module_types[] = {"source_file", NULL};
 static const char *pkl_func_types[] = {"classMethod", "objectMethod", NULL};
-static const char *pkl_class_types[] = {"clazz", NULL};
-static const char *pkl_import_types[] = {"importClause", "extendsOrAmendsClause", "extends",
-                                         "import", NULL};
+static const char *pkl_class_types[] = {"clazz", "typeAlias", NULL};
+static const char *pkl_import_types[] = {
+    "importClause", "importGlobClause", "importExpr", "extendsOrAmendsClause",
+    "extends",      "import",           NULL};
 static const char *pkl_var_types[] = {"classProperty", "objectProperty", NULL};
 static const char *pkl_module_types[] = {"module", NULL};
+/* Both access exprs double as plain property reads; extract_pkl_callee keeps
+ * only the ones carrying an argumentList. `newExpr` resolves to its type. */
+static const char *pkl_call_types[] = {"unqualifiedAccessExpr", "qualifiedAccessExpr", "newExpr",
+                                       NULL};
+/* Control-flow only, matching every other spec (short-circuit operators are
+ * deliberately excluded). `forGenerator` is also a loop — see helpers.c. */
+static const char *pkl_branch_types[] = {"ifExpr", "whenGenerator", "forGenerator", NULL};
+static const char *pkl_throw_types[] = {"throwExpr", NULL};
+static const char *pkl_decorator_types[] = {"annotation", NULL};
 static const char *gomod_var_types[] = {"require_directive", "replace_directive", NULL};
 static const char *gomod_import_types[] = {"require", NULL};
 static const char *gomod_module_types[] = {"source_file", NULL};
@@ -1617,14 +1738,40 @@ static const char *mojo_branch_types[] = {"if_statement",
 static const char *mojo_var_types[] = {"assignment", NULL};
 static const char *mojo_assign_types[] = {"assignment", "augmented_assignment", NULL};
 
+// ==================== PL/SQL ====================
+// Node names verified against AndreasMaierDe/tree-sitter-plsql grammar.js.
+static const char *plsql_func_types[] = {"create_function",
+                                         "create_procedure",
+                                         "function_definition",
+                                         "procedure_definition",
+                                         "function_declaration",
+                                         "procedure_declaration",
+                                         NULL};
+static const char *plsql_class_types[] = {"create_package",   "create_package_body", "create_type",
+                                          "create_type_body", "create_trigger",      NULL};
+static const char *plsql_module_types[] = {"source_file", NULL};
+static const char *plsql_call_types[] = {"ref_call", NULL};
+static const char *plsql_branch_types[] = {"if_statement",
+                                           "case_statement",
+                                           "basic_loop_statement",
+                                           "for_loop_statement",
+                                           "while_loop_statement",
+                                           "exception_handler",
+                                           NULL};
+static const char *plsql_assign_types[] = {"assignment_statement", NULL};
+static const char *plsql_throw_types[] = {"raise_statement", NULL};
+
 // InterSystems ObjectScript. Node names verified against
 // intersystems/tree-sitter-objectscript grammar.
 static const char *objectscript_udl_func_types[] = {"method", "classmethod", "query", NULL};
 static const char *objectscript_udl_class_types[] = {"class_definition", NULL};
 static const char *objectscript_udl_field_types[] = {
     "property", "parameter", "index", "trigger", "xdata", "storage", "foreignkey", NULL};
-static const char *objectscript_udl_call_types[] = {"class_method_call", "method_call",
-                                                    "relative_dot_method", "macro", NULL};
+/* Instance calls (`Do obj.M()`) have no call node of their own: the grammar
+ * hides method_call, leaving do_parameter/job_argument with an oref_method
+ * child. cbm_is_call_site() matches those via cbm_objectscript_is_instance_call. */
+static const char *objectscript_udl_call_types[] = {"class_method_call", "relative_dot_method",
+                                                    "macro", NULL};
 static const char *objectscript_udl_module_types[] = {"source_file", NULL};
 /* Branching nodes for cyclomatic complexity (verified against grammar node-types) */
 static const char *objectscript_udl_branch_types[] = {
@@ -2044,7 +2191,7 @@ static const CBMLangSpec lang_specs[CBM_LANG_COUNT] = {
                            solidity_field_types, solidity_module_types, solidity_call_types,
                            solidity_import_types, empty_types, solidity_branch_types,
                            solidity_var_types, solidity_assign_types, solidity_throw_types, NULL,
-                           empty_types, NULL, NULL, tree_sitter_solidity, NULL},
+                           solidity_decorator_types, NULL, NULL, tree_sitter_solidity, NULL},
 
     // CBM_LANG_TYPST
     [CBM_LANG_TYPST] = {CBM_LANG_TYPST, typst_func_types, empty_types, empty_types,
@@ -2075,9 +2222,9 @@ static const CBMLangSpec lang_specs[CBM_LANG_COUNT] = {
 
     // CBM_LANG_CFML
     [CBM_LANG_CFML] = {CBM_LANG_CFML, cfml_func_types, empty_types, empty_types, cfml_module_types,
-                       cfml_call_types, empty_types, empty_types, cfml_branch_types, empty_types,
-                       empty_types, empty_types, NULL, empty_types, NULL, NULL, tree_sitter_cfml,
-                       NULL},
+                       cfml_call_types, cfml_import_types, empty_types, cfml_branch_types,
+                       empty_types, empty_types, empty_types, NULL, empty_types, NULL, NULL,
+                       tree_sitter_cfml, cfml_embedded_imports},
 
     // CBM_LANG_GLEAM
     [CBM_LANG_GLEAM] = {CBM_LANG_GLEAM, gleam_func_types, gleam_class_types, gleam_field_types,
@@ -2110,6 +2257,18 @@ static const CBMLangSpec lang_specs[CBM_LANG_COUNT] = {
                          scheme_module_types, scheme_call_types, empty_types, empty_types,
                          empty_types, scheme_var_types, empty_types, empty_types, NULL, empty_types,
                          NULL, NULL, tree_sitter_scheme, NULL},
+
+    // CBM_LANG_CHIALISP — lisp-family shape (generic list/symbol nodes)
+    [CBM_LANG_CHIALISP] = {CBM_LANG_CHIALISP, chialisp_func_types, empty_types, empty_types,
+                           chialisp_module_types, chialisp_call_types, empty_types, empty_types,
+                           empty_types, chialisp_var_types, empty_types, empty_types, NULL,
+                           empty_types, NULL, NULL, tree_sitter_chialisp, NULL},
+
+    // CBM_LANG_ST
+    [CBM_LANG_ST] = {CBM_LANG_ST, st_func_types, st_class_types, st_field_types, st_module_types,
+                     st_call_types, st_import_types, empty_types, st_branch_types, st_var_types,
+                     st_assign_types, empty_types, NULL, empty_types, NULL, NULL,
+                     tree_sitter_iec61131_3_st, NULL},
 
     // CBM_LANG_FENNEL
     [CBM_LANG_FENNEL] = {CBM_LANG_FENNEL, fennel_func_types, empty_types, empty_types,
@@ -2566,9 +2725,9 @@ static const CBMLangSpec lang_specs[CBM_LANG_COUNT] = {
 
     // CBM_LANG_PKL
     [CBM_LANG_PKL] = {CBM_LANG_PKL, pkl_func_types, pkl_class_types, empty_types, pkl_module_types,
-                      empty_types, pkl_import_types, empty_types, empty_types, pkl_var_types,
-                      empty_types, empty_types, NULL, empty_types, NULL, NULL, tree_sitter_pkl,
-                      NULL},
+                      pkl_call_types, pkl_import_types, empty_types, pkl_branch_types,
+                      pkl_var_types, empty_types, pkl_throw_types, NULL, pkl_decorator_types, NULL,
+                      NULL, tree_sitter_pkl, NULL},
 
     // CBM_LANG_GOMOD
     [CBM_LANG_GOMOD] = {CBM_LANG_GOMOD, empty_types, empty_types, empty_types, gomod_module_types,
@@ -2635,15 +2794,75 @@ static const CBMLangSpec lang_specs[CBM_LANG_COUNT] = {
                                        empty_types, NULL, NULL, tree_sitter_objectscript_routine,
                                        NULL},
 
+    // CBM_LANG_OPENAPI — openapi.json / swagger.json: the JSON grammar without
+    // JSON's node per key (thousands in a generated spec); cbm_extract_openapi
+    // (openapi.c) reads the operations from the tree.
+    [CBM_LANG_OPENAPI] = {CBM_LANG_OPENAPI, empty_types, empty_types, empty_types,
+                          json_module_types, empty_types, empty_types, empty_types, empty_types,
+                          empty_types, empty_types, empty_types, NULL, empty_types, NULL, NULL,
+                          tree_sitter_json, NULL},
+
+    // CBM_LANG_PDF — PDF documents. No grammar row: extraction reads the text
+    // layer itself (cbm_pdf_extract_document, doc_pdf.c) before any grammar is
+    // looked up, so this language never reaches cbm_lang_spec()/cbm_ts_language().
+    // Left as a zero spec.
+
+    // CBM_LANG_ASCIIDOC — AsciiDoc documents. No grammar row, as PDF: extraction
+    // reads the file itself (cbm_adoc_extract_document, doc_adoc.c). Zero spec.
+
+    // CBM_LANG_DIAGRAM — diagram files. No grammar row, as PDF: extraction reads
+    // the file itself (cbm_extract_diagram_file, diagram.c). Zero spec.
+
     // CBM_LANG_OBJECTSCRIPT_EXPORT — Studio Export XML. No grammar row: the
     // pipeline transcodes Export XML to UDL (iris_export_xml.c) and re-extracts
     // each class as CBM_LANG_OBJECTSCRIPT_UDL, so this language never reaches
     // cbm_lang_spec()/cbm_ts_language() directly. Left as a zero spec.
 
+    // CBM_LANG_ARKTS
+    [CBM_LANG_ARKTS] = {CBM_LANG_ARKTS, ts_func_types, arkts_class_types, arkts_field_types,
+                        js_module_types, js_call_types, js_import_types, js_import_types,
+                        js_branch_types, js_var_types,
+                        (const char *[]){"assignment_expression", "augmented_assignment_expression",
+                                         NULL},
+                        js_throw_types, NULL, ts_decorator_types, NULL,
+                        ts_env_members, tree_sitter_arkts, NULL},
+    // CBM_LANG_PLSQL — Oracle PL/SQL. AndreasMaierDe/tree-sitter-plsql (MIT).
+    [CBM_LANG_PLSQL] = {CBM_LANG_PLSQL, plsql_func_types, plsql_class_types, empty_types,
+                        plsql_module_types, plsql_call_types, empty_types, empty_types,
+                        plsql_branch_types, empty_types, plsql_assign_types, plsql_throw_types,
+                        NULL, empty_types, NULL, NULL, tree_sitter_plsql, NULL},
+    // CBM_LANG_VISUALBASIC — VB.NET (.vb)
+    [CBM_LANG_VISUALBASIC] = {CBM_LANG_VISUALBASIC, vb_func_types, vb_class_types, vb_field_types,
+                              vb_module_types, vb_call_types, vb_import_types, vb_import_types,
+                              vb_branch_types, vb_var_types, vb_assign_types, vb_throw_types, NULL,
+                              vb_decorator_types, cs_env_funcs, NULL, tree_sitter_vbnet, NULL},
+
 };
 
 _Static_assert(sizeof(lang_specs) / sizeof(lang_specs[0]) == CBM_LANG_COUNT,
                "lang_specs array size must match CBM_LANG_COUNT");
+
+/* Conditional-compilation blocks per grammar (the `*_in_field_declaration_list`
+ * / `*_in_top_level` forms are aliased to these names by the grammars). */
+static const char *c_family_conditional_types[] = {
+    "preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef", NULL};
+
+const char **cbm_conditional_block_types(CBMLanguage lang) {
+    switch (lang) {
+    case CBM_LANG_C:
+    case CBM_LANG_CPP:
+    case CBM_LANG_CUDA:
+    case CBM_LANG_OBJC:
+    case CBM_LANG_CSHARP:
+    case CBM_LANG_GLSL:
+    case CBM_LANG_HLSL:
+    case CBM_LANG_ISPC:
+    case CBM_LANG_SLANG:
+        return c_family_conditional_types;
+    default:
+        return NULL;
+    }
+}
 
 const CBMLangSpec *cbm_lang_spec(CBMLanguage lang) {
     if (lang < 0 || lang >= CBM_LANG_COUNT) {

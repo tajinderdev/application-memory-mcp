@@ -23,7 +23,7 @@ static char *istrdup(const char *s) {
         return NULL;
     }
     size_t len = strlen(s);
-    char *d = cbm_malloc(len + SKIP_ONE);
+    char *d = cbm_db_malloc(len + SKIP_ONE);
     if (d) {
         memcpy(d, s, len + SKIP_ONE);
     }
@@ -89,82 +89,82 @@ static void free_column(cbm_db_column_t *c) {
     if (!c) {
         return;
     }
-    cbm_free(c->name);
-    cbm_free(c->data_type);
-    cbm_free(c->default_value);
-    cbm_free(c->comment);
+    cbm_db_free(c->name);
+    cbm_db_free(c->data_type);
+    cbm_db_free(c->default_value);
+    cbm_db_free(c->comment);
 }
 
 static void free_index(cbm_db_index_t *idx) {
     if (!idx) {
         return;
     }
-    cbm_free(idx->name);
-    cbm_free(idx->index_type);
+    cbm_db_free(idx->name);
+    cbm_db_free(idx->index_type);
     for (int i = 0; i < idx->column_count; i++) {
-        cbm_free(idx->columns[i]);
+        cbm_db_free(idx->columns[i]);
     }
-    cbm_free(idx->columns);
+    cbm_db_free(idx->columns);
 }
 
 static void free_fk(cbm_db_fk_t *fk) {
     if (!fk) {
         return;
     }
-    cbm_free(fk->constraint_name);
+    cbm_db_free(fk->constraint_name);
     for (int i = 0; i < fk->source_column_count; i++) {
-        cbm_free(fk->source_columns[i]);
+        cbm_db_free(fk->source_columns[i]);
     }
-    cbm_free(fk->source_columns);
-    cbm_free(fk->target_table);
-    cbm_free(fk->target_schema);
+    cbm_db_free(fk->source_columns);
+    cbm_db_free(fk->target_table);
+    cbm_db_free(fk->target_schema);
     for (int i = 0; i < fk->target_column_count; i++) {
-        cbm_free(fk->target_columns[i]);
+        cbm_db_free(fk->target_columns[i]);
     }
-    cbm_free(fk->target_columns);
-    cbm_free(fk->on_delete);
-    cbm_free(fk->on_update);
+    cbm_db_free(fk->target_columns);
+    cbm_db_free(fk->on_delete);
+    cbm_db_free(fk->on_update);
 }
 
 static void free_table(cbm_db_table_t *t) {
     if (!t) {
         return;
     }
-    cbm_free(t->name);
-    cbm_free(t->schema_name);
-    cbm_free(t->table_type);
-    cbm_free(t->comment);
+    cbm_db_free(t->name);
+    cbm_db_free(t->schema_name);
+    cbm_db_free(t->table_type);
+    cbm_db_free(t->comment);
     for (int i = 0; i < t->column_count; i++) {
         free_column(&t->columns[i]);
     }
-    cbm_free(t->columns);
+    cbm_db_free(t->columns);
     for (int i = 0; i < t->index_count; i++) {
         free_index(&t->indexes[i]);
     }
-    cbm_free(t->indexes);
+    cbm_db_free(t->indexes);
     for (int i = 0; i < t->fk_count; i++) {
         free_fk(&t->foreign_keys[i]);
     }
-    cbm_free(t->foreign_keys);
+    cbm_db_free(t->foreign_keys);
 }
 
 static void free_schema(cbm_db_schema_t *s) {
     if (!s) {
         return;
     }
-    cbm_free(s->name);
+    cbm_db_free(s->name);
     for (int i = 0; i < s->table_count; i++) {
         free_table(&s->tables[i]);
     }
-    cbm_free(s->tables);
+    cbm_db_free(s->tables);
 }
 
 static void free_sample(cbm_db_sample_t *s) {
     if (!s) {
         return;
     }
-    cbm_free(s->table_name);
-    cbm_free(s->rows_json);
+    cbm_db_free(s->table_name);
+    cbm_db_free(s->rows_json);
 }
 
 /* ── Public: Result lifecycle ──────────────────────────────────── */
@@ -173,21 +173,21 @@ void cbm_db_result_free(cbm_db_result_t *r) {
     if (!r) {
         return;
     }
-    cbm_free(r->database_name);
-    cbm_free(r->version);
-    cbm_free(r->host);
-    cbm_free(r->domain_label);
-    cbm_free(r->seed_table);
-    cbm_free(r->error);
+    cbm_db_free(r->database_name);
+    cbm_db_free(r->version);
+    cbm_db_free(r->host);
+    cbm_db_free(r->domain_label);
+    cbm_db_free(r->seed_table);
+    cbm_db_free(r->error);
     for (int i = 0; i < r->schema_count; i++) {
         free_schema(&r->schemas[i]);
     }
-    cbm_free(r->schemas);
+    cbm_db_free(r->schemas);
     for (int i = 0; i < r->sample_count; i++) {
         free_sample(&r->samples[i]);
     }
-    cbm_free(r->samples);
-    cbm_free(r);
+    cbm_db_free(r->samples);
+    cbm_db_free(r);
 }
 
 /* ── Public: Dialect parsing ───────────────────────────────────── */
@@ -449,7 +449,7 @@ cbm_db_result_t *cbm_db_introspect(const cbm_db_connect_opts_t *opts) {
         return NULL;
     }
 
-    cbm_db_result_t *result = cbm_calloc(1, sizeof(cbm_db_result_t));
+    cbm_db_result_t *result = cbm_db_calloc(1, sizeof(cbm_db_result_t));
     if (!result) {
         return NULL;
     }
@@ -487,7 +487,7 @@ cbm_db_result_t *cbm_db_introspect(const cbm_db_connect_opts_t *opts) {
     }
 
     if (total_tables > 0) {
-        const char **all_names = cbm_calloc((size_t)total_tables, sizeof(char *));
+        const char **all_names = cbm_db_calloc((size_t)total_tables, sizeof(char *));
         if (all_names) {
             int idx = 0;
             for (int s = 0; s < result->schema_count; s++) {
@@ -507,7 +507,7 @@ cbm_db_result_t *cbm_db_introspect(const cbm_db_connect_opts_t *opts) {
             } else {
                 result->seed_table = istrdup(seed);
             }
-            cbm_free(all_names);
+            cbm_db_free(all_names);
         }
     }
 

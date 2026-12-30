@@ -23,7 +23,7 @@ static char *sdup(const char *s) {
         return NULL;
     }
     size_t len = strlen(s);
-    char *d = cbm_malloc(len + SKIP_ONE);
+    char *d = cbm_db_malloc(len + SKIP_ONE);
     if (d) {
         memcpy(d, s, len + SKIP_ONE);
     }
@@ -58,7 +58,7 @@ static int extract_columns(sqlite3 *db, const char *table_name,
         return 0;
     }
 
-    cbm_db_column_t *cols = cbm_calloc((size_t)count, sizeof(cbm_db_column_t));
+    cbm_db_column_t *cols = cbm_db_calloc((size_t)count, sizeof(cbm_db_column_t));
     if (!cols) {
         sqlite3_finalize(stmt);
         return -1;
@@ -147,7 +147,7 @@ static int extract_foreign_keys(sqlite3 *db, const char *table_name,
         if (found >= 0) {
             /* Append source column. */
             int sc = fks[found].source_column_count;
-            fks[found].source_columns = cbm_realloc(
+            fks[found].source_columns = cbm_db_realloc(
                 fks[found].source_columns, (size_t)(sc + 1) * sizeof(char *));
             if (fks[found].source_columns) {
                 fks[found].source_columns[sc] = sdup(from_col);
@@ -155,7 +155,7 @@ static int extract_foreign_keys(sqlite3 *db, const char *table_name,
             }
             /* Append target column. */
             int tc = fks[found].target_column_count;
-            fks[found].target_columns = cbm_realloc(
+            fks[found].target_columns = cbm_db_realloc(
                 fks[found].target_columns, (size_t)(tc + 1) * sizeof(char *));
             if (fks[found].target_columns) {
                 fks[found].target_columns[tc] = sdup(to_col);
@@ -175,7 +175,7 @@ static int extract_foreign_keys(sqlite3 *db, const char *table_name,
     sqlite3_finalize(stmt);
 
     if (fk_count > 0) {
-        *out = cbm_calloc((size_t)fk_count, sizeof(cbm_db_fk_t));
+        *out = cbm_db_calloc((size_t)fk_count, sizeof(cbm_db_fk_t));
         if (*out) {
             memcpy(*out, fks, (size_t)fk_count * sizeof(cbm_db_fk_t));
         }
@@ -231,7 +231,7 @@ static int extract_indexes(sqlite3 *db, const char *table_name,
             sqlite3_reset(info_stmt);
 
             if (ccnt > 0) {
-                idxs[idx_count].columns = cbm_calloc((size_t)ccnt, sizeof(char *));
+                idxs[idx_count].columns = cbm_db_calloc((size_t)ccnt, sizeof(char *));
                 int ci = 0;
                 while (sqlite3_step(info_stmt) == SQLITE_ROW && ci < ccnt) {
                     const char *cname = (const char *)sqlite3_column_text(info_stmt, CBM_SZ_2);
@@ -256,7 +256,7 @@ static int extract_indexes(sqlite3 *db, const char *table_name,
     sqlite3_finalize(stmt);
 
     if (idx_count > 0) {
-        *out = cbm_calloc((size_t)idx_count, sizeof(cbm_db_index_t));
+        *out = cbm_db_calloc((size_t)idx_count, sizeof(cbm_db_index_t));
         if (*out) {
             memcpy(*out, idxs, (size_t)idx_count * sizeof(cbm_db_index_t));
         }
@@ -348,7 +348,7 @@ static char *extract_sample_rows(sqlite3 *db, const char *table_name,
 
     /* Copy to cbm_malloc'd buffer so all memory uses the same allocator. */
     if (json) {
-        char *copy = cbm_malloc(json_len + SKIP_ONE);
+        char *copy = cbm_db_malloc(json_len + SKIP_ONE);
         if (copy) {
             memcpy(copy, json, json_len + SKIP_ONE);
         }
@@ -388,7 +388,7 @@ int cbm_db_introspect_sqlite(const cbm_db_connect_opts_t *opts, cbm_db_result_t 
 
     /* SQLite has a single "main" schema. */
     out->schema_count = 1;
-    out->schemas = cbm_calloc(1, sizeof(cbm_db_schema_t));
+    out->schemas = cbm_db_calloc(1, sizeof(cbm_db_schema_t));
     if (!out->schemas) {
         sqlite3_close(db);
         out->error = sdup("allocation failure");
@@ -423,7 +423,7 @@ int cbm_db_introspect_sqlite(const cbm_db_connect_opts_t *opts, cbm_db_result_t 
         return 0;
     }
 
-    out->schemas[0].tables = cbm_calloc((size_t)table_count, sizeof(cbm_db_table_t));
+    out->schemas[0].tables = cbm_db_calloc((size_t)table_count, sizeof(cbm_db_table_t));
     if (!out->schemas[0].tables) {
         sqlite3_finalize(list_stmt);
         sqlite3_close(db);
@@ -469,7 +469,7 @@ int cbm_db_introspect_sqlite(const cbm_db_connect_opts_t *opts, cbm_db_result_t 
     /* Extract sample data. */
     enum { DEFAULT_SAMPLE_ROWS = 5, LOOKUP_MAX_ROWS = 500 };
     int sample_cap = ti;
-    out->samples = cbm_calloc((size_t)sample_cap, sizeof(cbm_db_sample_t));
+    out->samples = cbm_db_calloc((size_t)sample_cap, sizeof(cbm_db_sample_t));
     int si = 0;
 
     for (int t = 0; t < ti && si < sample_cap; t++) {
@@ -491,7 +491,7 @@ int cbm_db_introspect_sqlite(const cbm_db_connect_opts_t *opts, cbm_db_result_t 
             out->samples[si].is_encrypted = false;
             si++;
         } else {
-            cbm_free(json);
+            cbm_db_free(json);
         }
     }
     out->sample_count = si;

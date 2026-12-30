@@ -1,32 +1,12 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.DeusData/codebase-memory-mcp",
-  "title": "Codebase Memory",
-  "description": "Codebase knowledge graph for AI agents \u2014 159 languages, sub-ms queries, 99% fewer tokens.",
+  "name": "io.github.tajinderdev/application-memory-mcp",
+  "title": "Application Memory MCP",
+  "description": "Full-stack local MCP server unifying codebase intelligence (v0.13.0, 165 languages), database schema/ERD graphs (PostgreSQL, MySQL, SQLite, MongoDB), engineering context memory, and Dual UI (CBM Lens + DB/Context Workspace).",
   "repository": {
-    "url": "https://github.com/DeusData/codebase-memory-mcp",
+    "url": "https://github.com/tajinderdev/application-memory-mcp",
     "source": "github"
   },
-  "websiteUrl": "https://deusdata.github.io/codebase-memory-mcp/",
-  "version": "0.8.1",
-  "packages": [
-    {
-      "registryType": "npm",
-      "identifier": "codebase-memory-mcp",
-      "version": "0.8.1",
-      "runtimeHint": "npx",
-      "transport": {
-        "type": "stdio"
-      }
-    },
-    {
-      "registryType": "pypi",
-      "identifier": "codebase-memory-mcp",
-      "version": "0.8.1",
-      "runtimeHint": "uvx",
-      "transport": {
-        "type": "stdio"
-      }
-    }
-  ]
+  "websiteUrl": "https://github.com/tajinderdev/application-memory-mcp",
+  "version": "1.0.0"
 }

@@ -2,7 +2,7 @@
  * failure_correlation.c
  */
 #include "mcp/failure_correlation.h"
-#include "yyjson.h"
+#include "yyjson/yyjson.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

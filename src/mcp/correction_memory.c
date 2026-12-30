@@ -2,7 +2,7 @@
  * correction_memory.c
  */
 #include "mcp/correction_memory.h"
-#include "yyjson.h"
+#include "yyjson/yyjson.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,11 +1,21 @@
 #ifndef CBM_LSP_PHP_LSP_H
 #define CBM_LSP_PHP_LSP_H
 
+#include "lsp_name_rows.h"
 #include "type_rep.h"
 #include "scope.h"
 #include "type_registry.h"
 #include "../cbm.h"
 #include "go_lsp.h"  /* CBMLSPDef reused across languages */
+
+/* Per-file typed import evidence. NULL targets means unknown; otherwise
+ * targets has one slot per represented import, NULL only for a binding whose
+ * absence was established. Any unsupported unresolved binding makes the whole
+ * file unknown. The array is caller-owned; strings and import records borrowed. */
+typedef struct {
+    const CBMImportArray *imports;
+    const char **targets;
+} CBMPHPImportBindings;
 
 /* PHPLSPContext — per-file state for PHP type-aware call resolution.
  * Mirrors GoLSPContext / CLSPContext structure. */
@@ -27,6 +37,14 @@ typedef struct {
     enum { CBM_PHP_USE_CLASS = 0, CBM_PHP_USE_FUNCTION, CBM_PHP_USE_CONST } *use_kinds;
     int use_count;
     int use_cap;
+    CBMNameRows use_rows; /* use_local_names by name; zeroed whenever use_count is reset */
+
+    /* Cross-file mode: dotted targets of the file's class `use` declarations
+     * that the pipeline's import map left unresolved (vendor / unmapped
+     * namespaces, #1186). A type named through one is outside the project: it
+     * never matches a project type by short name. */
+    const char **external_use_qns;
+    int external_use_count;
 
     /* Current function/method/class context. */
     const char *enclosing_func_qn;
@@ -55,6 +73,17 @@ typedef struct {
      * Zero via memset. */
     int walk_depth;
 
+    /* The shared member lookup (member_walk.h) over this file's registry:
+     * orders, walker and their scratch (php_lsp.c php_members_begin). NULL
+     * until the registry is complete; zero via memset. */
+    struct php_members *members;
+
+    /* The registry's types by the name PHP gives them (namespace and short
+     * name, lower case, '.'-separated) -> QN, from the namespace of the file
+     * that declares each; a name two types share maps to "" (ambiguous).
+     * Trait uses resolve here only (php_settle_trait). NULL until built. */
+    struct CBMHashTable *type_fqns;
+
     /* Debug mode (CBM_LSP_DEBUG env). */
     bool debug;
 } PHPLSPContext;
@@ -72,8 +101,14 @@ void php_lsp_add_use(PHPLSPContext *ctx, const char *local_name, const char *tar
 void php_lsp_process_file(PHPLSPContext *ctx, TSNode root);
 
 /* Refine an already-populated registry from local class ASTs: declared and
- * PHPDoc returns, trait flattening, and typed fields. */
+ * PHPDoc returns, the supertypes and trait rules of the file's own classes,
+ * and typed fields. */
 void cbm_php_refine_lsp_registry(PHPLSPContext *ctx, CBMTypeRegistry *reg, TSNode root);
+
+/* Attach the shared member lookup to ctx over its (complete) registry, and
+ * release it. Lookups before begin find only a receiver's own members. */
+void php_members_begin(PHPLSPContext *ctx, CBMTypeRegistry *reg);
+void php_members_end(PHPLSPContext *ctx);
 
 /* Evaluate a PHP expression's type. May return NULL / CBM_TYPE_UNKNOWN. */
 const CBMType *php_eval_expr_type(PHPLSPContext *ctx, TSNode node);
@@ -84,9 +119,12 @@ const CBMType *php_parse_type_node(PHPLSPContext *ctx, TSNode node);
 /* Resolve a class name (bare or qualified) using current namespace + use map. */
 const char *php_resolve_class_name(PHPLSPContext *ctx, const char *name);
 
-/* Look up a method on a class, walking parent chain (registry-based). */
-const CBMRegisteredFunc *php_lookup_method(PHPLSPContext *ctx, const char *class_qn,
-                                            const char *method_name);
+/* The method PHP calls for `method_name` on class_qn, found by the shared
+ * member lookup (own members, traits, parent chain, interfaces); NULL when
+ * the lookup finds none or does not know. A trait's method is reported as a
+ * member of the class that uses the trait. */
+const CBMRegisteredFunc *php_find_method(PHPLSPContext *ctx, const char *class_qn,
+                                         const char *method_name);
 
 /* Entry point: build registry from file defs + stdlib + composer (if present),
  * then run resolution. Called from cbm_extract_file(). */
@@ -115,6 +153,15 @@ void cbm_run_php_lsp_cross(
     const char **import_names, const char **import_qns, int import_count,
     TSTree *cached_tree,           /* NULL = parse internally */
     CBMResolvedCallArray *out);
+
+/* Complete typed bindings enable external receiver evidence. */
+void cbm_run_php_lsp_cross_with_bindings(CBMArena *arena, const char *source, int source_len,
+                                         const char *module_qn, CBMLSPDef *defs, int def_count,
+                                         const char **import_names, const char **import_qns,
+                                         int import_count,
+                                         TSTree *cached_tree, /* NULL = parse internally */
+                                         CBMResolvedCallArray *out,
+                                         const CBMPHPImportBindings *bindings);
 
 /* --- Batch cross-file LSP --- */
 

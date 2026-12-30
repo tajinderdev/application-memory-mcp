@@ -10,7 +10,7 @@
 #include "mcp/failure_correlation.h"
 #include "mcp/correction_memory.h"
 #include "foundation/http_client.h"
-#include "yyjson.h"
+#include "yyjson/yyjson.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

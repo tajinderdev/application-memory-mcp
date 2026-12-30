@@ -39,8 +39,8 @@ GCC_ONLY_FLAGS = -Wno-format-truncation -Wno-stringop-truncation \
 # LDFLAGS / LDFLAGS_TEST are rebuilt here to prepend -L/mingw64/lib.
 # WIN32_LIBS and MIMALLOC_WRAP_FLAGS are set by Makefile.cbm once IS_MINGW=yes
 # is seen, so they expand correctly when these lines are evaluated.
-LDFLAGS      = -L/mingw64/lib -lm -lstdc++ -lpthread -lz $(WIN32_LIBS) $(STATIC_FLAGS) $(MIMALLOC_WRAP_FLAGS) $(ELF_HARDENING_FLAGS)
-LDFLAGS_TEST = -L/mingw64/lib -lm -lstdc++ -lpthread -lz $(WIN32_LIBS) $(MIMALLOC_WRAP_FLAGS)
+LDFLAGS      = -L/mingw64/lib -lm $(CXX_STDLIB) -lpthread -lz $(WIN32_LIBS) $(STATIC_FLAGS) $(MIMALLOC_WRAP_FLAGS) $(MEMWASTE_LDFLAGS) $(ELF_HARDENING_FLAGS)
+LDFLAGS_TEST = -L/mingw64/lib -lm $(CXX_STDLIB) -lpthread -lz $(WIN32_LIBS) $(MIMALLOC_WRAP_FLAGS) $(ELF_HARDENING_FLAGS)
 
 # ── mimalloc for test builds ─────────────────────────────────────────────────
 # On Windows mem.c/diagnostics.c call mi_* directly (no ASan interception),
@@ -61,18 +61,18 @@ WIN_LOCAL_BIN := $(shell if [ -n "$$USERPROFILE" ]; then cygpath -u "$$USERPROFI
 
 $(BUILD_DIR)/application-memory-mcp.exe: $(BUILD_DIR)/codebase-memory-mcp
 	cp -f $(BUILD_DIR)/codebase-memory-mcp.exe $@
-	mkdir -p $(WIN_LOCAL_BIN)
-	cp -f $@ $(WIN_LOCAL_BIN)/application-memory-mcp.exe 2>/dev/null || true
 
 $(BUILD_DIR)/system-memory-mcp.exe: $(BUILD_DIR)/codebase-memory-mcp
 	cp -f $(BUILD_DIR)/codebase-memory-mcp.exe $@
 
-# Hook 'cbm' so running make with cbm always creates and installs application-memory-mcp.exe
-cbm: $(BUILD_DIR)/application-memory-mcp.exe
+# Hook 'cbm' so running make with cbm always creates application-memory-mcp.exe
+app: $(BUILD_DIR)/application-memory-mcp.exe
 	@echo "Built: $(BUILD_DIR)/application-memory-mcp.exe"
-	@echo "Installed to: $(WIN_LOCAL_BIN)/application-memory-mcp.exe"
 
-# Convenient aliases
-app: cbm
-amm: cbm
+# Dual-UI alias: links v0.13.0 + CBM Lens + Legacy Workspace (prebuilt) and copies to application-memory-mcp.exe
+app-with-ui: cbm-with-prebuilt-ui
+	cp -f $(BUILD_DIR)/codebase-memory-mcp.exe $(BUILD_DIR)/application-memory-mcp.exe
+	@echo "Built with Dual UI (CBM Lens + DB/Context Workspace): $(BUILD_DIR)/application-memory-mcp.exe"
+
+amm: app
 

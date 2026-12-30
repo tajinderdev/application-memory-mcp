@@ -145,6 +145,19 @@ TEST(gi_bracket_range) {
     PASS();
 }
 
+TEST(gi_unclosed_bracket_class) {
+    const char *patterns[] = {"[abc\n", "[a-z\n", "[!abc\n", "[^abc\n"};
+    const char *paths[] = {"a", "m", "z", "z"};
+    for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); i++) {
+        cbm_gitignore_t *gi = cbm_gitignore_parse(patterns[i]);
+        ASSERT_NOT_NULL(gi);
+        bool matched = cbm_gitignore_matches(gi, paths[i], false);
+        cbm_gitignore_free(gi);
+        ASSERT_FALSE(matched);
+    }
+    PASS();
+}
+
 TEST(gi_multiple_patterns) {
     cbm_gitignore_t *gi = cbm_gitignore_parse("*.pyc\n"
                                               "__pycache__/\n"
@@ -334,7 +347,26 @@ TEST(gi_doublestar_backtracking_terminates) {
 
 /* ── Suite ─────────────────────────────────────────────────────── */
 
+TEST(gi_character_classes_do_not_cross_path_separators) {
+    const char *patterns[] = {"src[!x]test.c", "src[/]test.c", "src[.-0]test.c"};
+    for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); i++) {
+        cbm_gitignore_t *gi = cbm_gitignore_parse(patterns[i]);
+        ASSERT_NOT_NULL(gi);
+        bool crossed = cbm_gitignore_matches(gi, "src/test.c", false);
+        cbm_gitignore_free(gi);
+        ASSERT_FALSE(crossed);
+    }
+    cbm_gitignore_t *gi = cbm_gitignore_parse("dir/src[!x]test.c\n");
+    ASSERT_NOT_NULL(gi);
+    ASSERT_TRUE(cbm_gitignore_matches(gi, "dir/srcatest.c", false));
+    ASSERT_FALSE(cbm_gitignore_matches(gi, "dir/srcxtest.c", false));
+    ASSERT_FALSE(cbm_gitignore_matches(gi, "dir/src/test.c", false));
+    cbm_gitignore_free(gi);
+    PASS();
+}
+
 SUITE(gitignore) {
+    RUN_TEST(gi_character_classes_do_not_cross_path_separators);
     RUN_TEST(gi_doublestar_backtracking_terminates);
     RUN_TEST(gi_empty_pattern);
     RUN_TEST(gi_exact_file);
@@ -349,6 +381,7 @@ SUITE(gitignore) {
     RUN_TEST(gi_path_with_slash);
     RUN_TEST(gi_question_mark);
     RUN_TEST(gi_bracket_range);
+    RUN_TEST(gi_unclosed_bracket_class);
     RUN_TEST(gi_multiple_patterns);
     RUN_TEST(gi_null_safe_free);
     RUN_TEST(gi_load_file);

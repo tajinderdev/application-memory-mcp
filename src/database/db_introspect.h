@@ -17,13 +17,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-/* Memory allocator aliases */
-#ifndef cbm_malloc
-#define cbm_malloc(sz) malloc(sz)
-#define cbm_calloc(n, sz) calloc((n), (sz))
-#define cbm_realloc(p, sz) realloc((p), (sz))
-#define cbm_free(p) free(p)
-#endif
+/* Memory allocator aliases (prefixed to avoid colliding with v0.13.0 mem_core.h) */
+#define cbm_db_malloc(sz) malloc(sz)
+#define cbm_db_calloc(n, sz) calloc((n), (sz))
+#define cbm_db_realloc(p, sz) realloc((p), (sz))
+#define cbm_db_free(p) free(p)
 
 /* ── Database dialects ─────────────────────────────────────────── */
 

@@ -23,7 +23,7 @@ static char *sdup(const char *s) {
         return NULL;
     }
     size_t len = strlen(s);
-    char *d = cbm_malloc(len + SKIP_ONE);
+    char *d = cbm_db_malloc(len + SKIP_ONE);
     if (d) {
         memcpy(d, s, len + SKIP_ONE);
     }
@@ -64,7 +64,7 @@ static void psql_log_cb(const char *line, void *ud) {
     size_t needed = out->len + llen + CBM_SZ_2; /* +newline+NUL */
     if (needed > out->cap) {
         size_t newcap = needed * CBM_SZ_2;
-        char *nb = cbm_realloc(out->output, newcap);
+        char *nb = cbm_db_realloc(out->output, newcap);
         if (!nb) {
             return;
         }
@@ -94,7 +94,7 @@ static int run_psql(const char *connection_string, const char *query,
 
     psql_output_t capture = {0};
     capture.cap = CBM_SZ_4K;
-    capture.output = cbm_calloc(capture.cap, 1);
+    capture.output = cbm_db_calloc(capture.cap, 1);
     if (!capture.output) {
         return -1;
     }
@@ -111,7 +111,7 @@ static int run_psql(const char *connection_string, const char *query,
     FILE *fp = popen(cmd, "r");
 #endif
     if (!fp) {
-        cbm_free(capture.output);
+        cbm_db_free(capture.output);
         return -1;
     }
 
@@ -127,7 +127,7 @@ static int run_psql(const char *connection_string, const char *query,
 #endif
 
     if (rc != 0) {
-        cbm_free(capture.output);
+        cbm_db_free(capture.output);
         return -1;
     }
 
@@ -174,13 +174,13 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
         return -1;
     }
     out->version = sdup(trim(version_out));
-    cbm_free(version_out);
+    cbm_db_free(version_out);
 
     /* Get database name. */
     char *dbname_out = NULL;
     if (run_psql(opts->connection_string, "SELECT current_database()", &dbname_out) == 0) {
         out->database_name = sdup(trim(dbname_out));
-        cbm_free(dbname_out);
+        cbm_db_free(dbname_out);
     } else {
         out->database_name = sdup("unknown");
     }
@@ -209,7 +209,7 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
         }
         line = strtok(NULL, "\n");
     }
-    cbm_free(schemas_out);
+    cbm_db_free(schemas_out);
 
     if (schema_count == 0) {
         /* Default to "public" if no schemas found. */
@@ -217,7 +217,7 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
         schema_count = 1;
     }
 
-    out->schemas = cbm_calloc((size_t)schema_count, sizeof(cbm_db_schema_t));
+    out->schemas = cbm_db_calloc((size_t)schema_count, sizeof(cbm_db_schema_t));
     out->schema_count = schema_count;
 
     for (int si = 0; si < schema_count; si++) {
@@ -254,9 +254,9 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
             }
             tline = strtok(NULL, "\n");
         }
-        cbm_free(tbl_out);
+        cbm_db_free(tbl_out);
 
-        out->schemas[si].tables = cbm_calloc((size_t)tbl_count, sizeof(cbm_db_table_t));
+        out->schemas[si].tables = cbm_db_calloc((size_t)tbl_count, sizeof(cbm_db_table_t));
         out->schemas[si].table_count = tbl_count;
 
         for (int ti = 0; ti < tbl_count; ti++) {
@@ -277,7 +277,7 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
             char *cnt_out = NULL;
             if (run_psql(opts->connection_string, cnt_query, &cnt_out) == 0) {
                 tbl->row_count_estimate = atoll(trim(cnt_out));
-                cbm_free(cnt_out);
+                cbm_db_free(cnt_out);
             } else {
                 tbl->row_count_estimate = -1;
             }
@@ -317,15 +317,15 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
                     }
                     cline = strtok(NULL, "\n");
                 }
-                cbm_free(col_out);
+                cbm_db_free(col_out);
 
                 if (col_count > 0) {
-                    tbl->columns = cbm_calloc((size_t)col_count, sizeof(cbm_db_column_t));
+                    tbl->columns = cbm_db_calloc((size_t)col_count, sizeof(cbm_db_column_t));
                     memcpy(tbl->columns, cols, (size_t)col_count * sizeof(cbm_db_column_t));
                     tbl->column_count = col_count;
                 }
             } else {
-                cbm_free(col_out);
+                cbm_db_free(col_out);
             }
 
             /* Primary keys. */
@@ -351,7 +351,7 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
                     }
                     pkline = strtok(NULL, "\n");
                 }
-                cbm_free(pk_out);
+                cbm_db_free(pk_out);
             }
 
             /* Foreign keys. */
@@ -399,10 +399,10 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
                             fks[found].target_schema = NULL;
                             fks[found].on_update = sdup(fields[CBM_SZ_4]);
                             fks[found].on_delete = sdup(fields[CBM_SZ_5]);
-                            fks[found].source_columns = cbm_calloc(1, sizeof(char *));
+                            fks[found].source_columns = cbm_db_calloc(1, sizeof(char *));
                             fks[found].source_columns[0] = sdup(fields[1]);
                             fks[found].source_column_count = 1;
-                            fks[found].target_columns = cbm_calloc(1, sizeof(char *));
+                            fks[found].target_columns = cbm_db_calloc(1, sizeof(char *));
                             fks[found].target_columns[0] = sdup(fields[CBM_SZ_3]);
                             fks[found].target_column_count = 1;
                         }
@@ -416,10 +416,10 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
                     }
                     fkline = strtok(NULL, "\n");
                 }
-                cbm_free(fk_out);
+                cbm_db_free(fk_out);
 
                 if (fk_count > 0) {
-                    tbl->foreign_keys = cbm_calloc((size_t)fk_count, sizeof(cbm_db_fk_t));
+                    tbl->foreign_keys = cbm_db_calloc((size_t)fk_count, sizeof(cbm_db_fk_t));
                     memcpy(tbl->foreign_keys, fks, (size_t)fk_count * sizeof(cbm_db_fk_t));
                     tbl->fk_count = fk_count;
                 }
@@ -454,13 +454,13 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
                                     strstr(def, "_pkey") != NULL);
                         idxs[idx_count].index_type = sdup("BTREE");
                         if (def && strstr(def, "USING hash")) {
-                            cbm_free(idxs[idx_count].index_type);
+                            cbm_db_free(idxs[idx_count].index_type);
                             idxs[idx_count].index_type = sdup("HASH");
                         } else if (def && strstr(def, "USING gin")) {
-                            cbm_free(idxs[idx_count].index_type);
+                            cbm_db_free(idxs[idx_count].index_type);
                             idxs[idx_count].index_type = sdup("GIN");
                         } else if (def && strstr(def, "USING gist")) {
-                            cbm_free(idxs[idx_count].index_type);
+                            cbm_db_free(idxs[idx_count].index_type);
                             idxs[idx_count].index_type = sdup("GIST");
                         }
 
@@ -485,7 +485,7 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
                                     }
                                     if (ccnt > 0) {
                                         idxs[idx_count].columns =
-                                            cbm_calloc((size_t)ccnt, sizeof(char *));
+                                            cbm_db_calloc((size_t)ccnt, sizeof(char *));
                                         for (int c = 0; c < ccnt; c++) {
                                             idxs[idx_count].columns[c] = sdup(ccols[c]);
                                         }
@@ -498,10 +498,10 @@ int cbm_db_introspect_postgres(const cbm_db_connect_opts_t *opts, cbm_db_result_
                     }
                     idxline = strtok(NULL, "\n");
                 }
-                cbm_free(idx_out);
+                cbm_db_free(idx_out);
 
                 if (idx_count > 0) {
-                    tbl->indexes = cbm_calloc((size_t)idx_count, sizeof(cbm_db_index_t));
+                    tbl->indexes = cbm_db_calloc((size_t)idx_count, sizeof(cbm_db_index_t));
                     memcpy(tbl->indexes, idxs, (size_t)idx_count * sizeof(cbm_db_index_t));
                     tbl->index_count = idx_count;
                 }
